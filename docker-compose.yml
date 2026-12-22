@@ -1,0 +1,95 @@
+services:
+
+  # PHP
+  pro-api-be:
+    container_name: pro-api-be
+    build:
+      target: dev
+      context: .
+      dockerfile: docker/php/Dockerfile
+      args:
+        userid: $userid
+    environment:
+      XDEBUG_CLIENT_HOST: 172.17.0.1
+      XDEBUG_CLIENT_PORT: 9003
+      PHP_IDE_CONFIG: serverName=Docker
+    networks:
+      - pro_network
+    volumes:
+      - ./:/appdata/www
+      - ./docker/php/xdebug.ini:/usr/local/etc/php/conf.d/xdebug.ini
+
+  # NGINX
+  pro:
+    container_name: pro
+    build:
+      target: dev
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    ports:
+      - '8008:80'
+    volumes:
+      - ./:/appdata/www
+    links:
+      - pro-api-be
+    networks:
+      - pro_network
+    depends_on:
+      - pro-api-be
+
+  mailer:
+    container_name: pro-mailer
+    image: schickling/mailcatcher
+    ports:
+      - '1081:1080'
+      - '1026:1025'
+    networks:
+      - pro_network
+
+  db:
+    container_name: pro-postgres
+    build:
+      context: .
+      dockerfile: docker/postgresql/Dockerfile
+    ports:
+      - '5439:5432'
+    environment:
+      POSTGRES_USER: pro
+      POSTGRES_PASSWORD: admin
+      POSTGRES_DB: pro
+      TZ: 'America/La_Paz'
+      PGTZ: 'America/La_Paz'
+    volumes:
+      - pro-pgsql-data:/var/lib/postgresql/data
+    networks:
+      - pro_network
+
+###> doctrine/doctrine-bundle ###
+  database:
+    image: postgres:${POSTGRES_VERSION:-16}-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      # You should definitely change the password in production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-!ChangeMe!}
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-d", "${POSTGRES_DB:-app}", "-U", "${POSTGRES_USER:-app}"]
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    volumes:
+      - database_data:/var/lib/postgresql/data:rw
+      # You may use a bind-mounted host directory instead, so that it is harder to accidentally remove the volume and lose all your data!
+      # - ./docker/db/data:/var/lib/postgresql/data:rw
+###< doctrine/doctrine-bundle ###
+
+networks:
+  pro_network:
+
+volumes:
+  pro-pgsql-data:
+
+
+###> doctrine/doctrine-bundle ###
+  database_data:
+###< doctrine/doctrine-bundle ###
