@@ -13,11 +13,31 @@ services:
     _defaults:
         autowire: true      # Automatically injects dependencies in your services.
         autoconfigure: true # Automatically registers your services as commands, event subscribers, etc.
+        bind:
+            string $fromAddress: '%env(MAILER_FROM)%'
 
     # makes classes in src/ available to be used as services
     # this creates a service per class whose id is the fully-qualified class name
     App\:
         resource: '../src/'
 
-    # add more service definitions when explicit configuration is needed
-    # please note that last definitions always *replace* previous ones
+    App\Domain\Catalog\ProductRepository:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineProductRepository
+
+    App\Domain\Orders\OrderRepository:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineOrderRepository
+
+    App\Domain\Inventory\InventoryRepository:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineInventoryRepository
+
+    App\Domain\Reports\SalesReportRepository:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineSalesReportRepository
+
+    App\Application\Shared\TransactionManager:
+        alias: App\Infrastructure\Persistence\Doctrine\DoctrineTransactionManager
+
+    App\Domain\Notifications\NotificationSender:
+        alias: App\Infrastructure\Notifications\EmailNotificationSender
+
+    App\Domain\Orders\PricingStrategy:
+        alias: App\Domain\Orders\StandardPricingStrategy
