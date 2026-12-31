@@ -1,4 +1,4 @@
-# Ecommerce Order Management API
+# Gestión integral de pedidos — Backend y Frontend
 
 Backend de gestión de pedidos construido con Symfony 7.4, Doctrine ORM 3 y API Platform 5.
 
@@ -43,6 +43,18 @@ src/
 - `Api` adapta HTTP a comandos de aplicación.
 
 El pedido y el inventario se modifican dentro de una transacción. El inventario usa bloqueo pesimista por fila. La notificación se envía después del commit.
+
+## Frontend React
+
+El proyecto incluye ahora una aplicación web en [`react-web/`](./react-web/), construida con React, TypeScript y Vite. Se comunica con los endpoints del backend para:
+
+- Registrar productos con precio e inventario inicial.
+- Crear pedidos y cancelar pedidos por ID.
+- Consultar reportes de ventas confirmadas por rango de fechas.
+
+La URL base de la API se configura mediante `VITE_API_BASE_URL`; por defecto es `http://localhost:8008`. Los productos y pedidos recientes se muestran únicamente durante la sesión actual del navegador, ya que el backend todavía no ofrece endpoints para listar el catálogo o el historial de pedidos. Para pedidos existentes se puede ingresar el ID manualmente.
+
+El detalle de la configuración y ejecución del frontend está en [`react-web/README.md`](./react-web/README.md). El backend debe permitir el origen del frontend mediante `CORS_ALLOW_ORIGIN`.
 
 ## Patrones aplicados
 
@@ -394,6 +406,8 @@ GET /api/reports/sales?from=2026-12-01&to=2026-12-31
 
 ## Ejecución
 
+### Backend
+
 ```bash
 userid=1000 docker compose up -d
 userid=1000 docker compose exec pro-api-be php bin/console doctrine:migrations:migrate
@@ -401,10 +415,44 @@ userid=1000 docker compose exec pro-api-be php bin/console doctrine:migrations:m
 
 La base principal es el servicio `db`, con PostgreSQL en `localhost:5439`. Dentro de la red Docker, la aplicación usa `db:5432`.
 
+### Frontend en desarrollo
+
+Desde la raíz del repositorio:
+
+```bash
+cd react-web
+cp .env.example .env
+npm ci
+npm run dev
+```
+
+Vite imprime la URL local al iniciar. Para levantarlo en Docker, desde `react-web/` ejecuta `docker compose up --build -d`; estará disponible en `http://localhost:4400`.
+
+### Frontend en producción
+
+Desde `react-web/`:
+
+```bash
+docker compose -f docker-compose.prod.yml up --build -d
+```
+
+La versión de producción estará disponible en `http://localhost:4300`. `VITE_API_BASE_URL` se incorpora al build; configúrala para el entorno destino antes de construir la imagen.
+
 ## Validación
+
+### Backend
 
 ```bash
 userid=1000 docker compose exec pro-api-be php bin/console lint:container
 userid=1000 docker compose exec pro-api-be php bin/console doctrine:schema:validate
 userid=1000 docker compose exec pro-api-be php bin/phpunit
+```
+
+### Frontend
+
+Desde `react-web/`:
+
+```bash
+npm run build
+npm run lint
 ```
