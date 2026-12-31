@@ -1,0 +1,14 @@
+services:
+  react-dev:
+    container_name: react-dev
+    build:
+      context: .
+      dockerfile: docker/node/Dockerfile
+    ports:
+      - "4400:5173"
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8008}
+    volumes:
+      - .:/app
+      - /app/node_modules
+    working_dir: /app
