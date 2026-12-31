@@ -37,7 +37,11 @@ services:
         alias: App\Infrastructure\Persistence\Doctrine\DoctrineTransactionManager
 
     App\Domain\Notifications\NotificationSender:
-        alias: App\Infrastructure\Notifications\EmailNotificationSender
+        alias: App\Infrastructure\Notifications\RetryingNotificationSender
+
+    App\Infrastructure\Notifications\RetryingNotificationSender:
+        arguments:
+            $sender: '@App\Infrastructure\Notifications\EmailNotificationSender'
 
     App\Domain\Orders\PricingStrategy:
         alias: App\Domain\Orders\StandardPricingStrategy

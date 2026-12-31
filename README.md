@@ -48,12 +48,13 @@ El pedido y el inventario se modifican dentro de una transacción. El inventario
 
 | Patrón | Aplicación |
 |---|---|
-| Factory | `OrderFactory` construye pedidos válidos y captura precios. |
-| Builder | `SalesReportBuilder` reúne líneas y calcula el total. |
-| Adapter | `EmailNotificationSender` adapta el puerto de dominio a Symfony Mailer. |
-| Strategy | `PricingStrategy` permite cambiar la política de precio. |
-| State | `OrderState` valida transiciones pendiente, confirmado y cancelado. |
-| Repository | Los repositorios desacoplan la aplicación de Doctrine. |
+| Factory (creacional) | `OrderFactory` construye pedidos válidos y captura precios. |
+| Builder (creacional) | `SalesReportBuilder` reúne líneas y calcula el total. |
+| Adapter (estructural) | `EmailNotificationSender` adapta el puerto de dominio a Symfony Mailer. |
+| Decorator (estructural) | `RetryingNotificationSender` agrega reintentos al envío sin modificar el adaptador de correo. |
+| Strategy (comportamiento) | `PricingStrategy` permite cambiar la política de precio. |
+| State (comportamiento) | `OrderState` valida transiciones pendiente, confirmado y cancelado. |
+| Repository (arquitectónico) | Los repositorios desacoplan la aplicación de Doctrine. No se cuenta entre los dos patrones estructurales GoF. |
 
 Se mantiene una implementación estándar de precio y un canal de correo para respetar YAGNI.
 
@@ -85,6 +86,7 @@ classDiagram
     class InventoryService
     class NotificationSender
     class EmailNotificationSender
+    class RetryingNotificationSender
     class SalesReportBuilder
     class SalesReport
 
@@ -97,7 +99,253 @@ classDiagram
     PricingStrategy <|.. StandardPricingStrategy
     InventoryService --> InventoryItem
     NotificationSender <|.. EmailNotificationSender
+    NotificationSender <|.. RetryingNotificationSender
+    RetryingNotificationSender --> EmailNotificationSender
     SalesReportBuilder --> SalesReport
+```
+
+## Diagramas UML por patrón
+
+Los siguientes diagramas complementan el **diagrama principal anterior**, que se conserva como vista global de las relaciones del dominio. Cada diagrama enfoca las clases que colaboran en un patrón y muestra la implementación actual.
+
+### Factory — creación de pedidos
+
+`OrderFactory` recibe borradores de línea, solicita el precio a `PricingStrategy` y crea las líneas y el pedido. También aplica las validaciones de creación antes de devolver el resultado.
+
+```mermaid
+classDiagram
+    class OrderFactory {
+        +create(customerId, customerEmail, drafts) Order
+    }
+    class OrderLineDraft {
+        +product() Product
+        +quantity() int
+    }
+    class PricingStrategy {
+        <<interface>>
+        +priceFor(product) Money
+    }
+    class StandardPricingStrategy {
+        +priceFor(product) Money
+    }
+    class OrderLine {
+        +OrderLine(productId, quantity, unitPrice)
+    }
+    class Order {
+        +Order(customerId, customerEmail, lines)
+    }
+
+    OrderFactory ..> OrderLineDraft : recibe
+    OrderFactory --> PricingStrategy : consulta precio
+    PricingStrategy <|.. StandardPricingStrategy
+    OrderFactory ..> OrderLine : crea
+    OrderFactory ..> Order : crea
+    OrderLineDraft --> Product : referencia
+```
+
+### Builder — construcción de reportes
+
+`SalesReportBuilder` valida las líneas y la moneda, suma los ingresos y construye el reporte final.
+
+```mermaid
+classDiagram
+    class SalesReportBuilder {
+        +build(from, to, lines, currency) SalesReport
+    }
+    class SalesReportLine {
+        +revenue() Money
+    }
+    class SalesReport {
+        +from() DateTimeImmutable
+        +to() DateTimeImmutable
+        +lines() SalesReportLine[]
+        +total() Money
+    }
+    class Money
+
+    SalesReportBuilder ..> SalesReportLine : valida y agrega
+    SalesReportBuilder ..> Money : calcula total
+    SalesReportBuilder ..> SalesReport : construye
+    SalesReport "1" *-- "0..*" SalesReportLine : contiene
+    SalesReport --> Money : total
+    SalesReportLine --> Money : ingresos
+```
+
+### Adapter — integración con Symfony Mailer
+
+`EmailNotificationSender` implementa el puerto del dominio y transforma una `Notification` en un correo de Symfony.
+
+```mermaid
+classDiagram
+    class NotificationSender {
+        <<interface>>
+        +send(notification) void
+    }
+    class EmailNotificationSender {
+        -mailer: MailerInterface
+        -fromAddress: string
+        +send(notification) void
+    }
+    class Notification {
+        +recipient() string
+        +subject() string
+        +body() string
+    }
+    class MailerInterface {
+        <<Symfony>>
+        +send(email) void
+    }
+    class Email {
+        <<Symfony>>
+    }
+
+    NotificationSender <|.. EmailNotificationSender
+    EmailNotificationSender --> Notification : adapta
+    EmailNotificationSender --> MailerInterface : usa
+    EmailNotificationSender ..> Email : construye
+```
+
+### Decorator — reintentos de notificación
+
+`RetryingNotificationSender` implementa el mismo contrato que el sender interno. Añade reintentos limitados y delega el envío real; al agotar intentos, propaga el último error.
+
+```mermaid
+classDiagram
+    class NotificationSender {
+        <<interface>>
+        +send(notification) void
+    }
+    class RetryingNotificationSender {
+        -sender: NotificationSender
+        -maxAttempts: int
+        +send(notification) void
+    }
+    class EmailNotificationSender {
+        +send(notification) void
+    }
+    class Notification {
+        +recipient() string
+        +subject() string
+        +body() string
+    }
+
+    NotificationSender <|.. RetryingNotificationSender
+    NotificationSender <|.. EmailNotificationSender
+    RetryingNotificationSender o--> NotificationSender : decora
+    RetryingNotificationSender ..> Notification : reenvía
+```
+
+En Symfony, `NotificationSender` se enlaza al decorador y este recibe explícitamente `EmailNotificationSender` como sender interno.
+
+### Strategy — política de precios
+
+`OrderFactory` depende de la interfaz `PricingStrategy`; la implementación estándar delega al precio del producto. Se puede sustituir la política sin cambiar la fábrica.
+
+```mermaid
+classDiagram
+    class PricingStrategy {
+        <<interface>>
+        +priceFor(product) Money
+    }
+    class StandardPricingStrategy {
+        +priceFor(product) Money
+    }
+    class OrderFactory {
+        -pricingStrategy: PricingStrategy
+        +create(customerId, customerEmail, drafts) Order
+    }
+    class Product {
+        +price() Money
+    }
+    class Money
+
+    PricingStrategy <|.. StandardPricingStrategy
+    OrderFactory --> PricingStrategy : usa
+    StandardPricingStrategy ..> Product : obtiene precio
+    StandardPricingStrategy ..> Money : retorna
+```
+
+### State — transiciones del pedido
+
+`Order` guarda el estado como `OrderStatus`. En cada transición, `OrderStateFactory` selecciona un objeto de estado que valida la operación. Los estados son objetos temporales; no quedan almacenados dentro de `Order`.
+
+```mermaid
+classDiagram
+    class Order {
+        -status: OrderStatus
+        +confirm() void
+        +cancel() void
+        +markConfirmed() void
+        +markCancelled() void
+    }
+    class OrderStateFactory {
+        +forStatus(status) OrderState$
+    }
+    class OrderState {
+        <<interface>>
+        +confirm(order) void
+        +cancel(order) void
+    }
+    class PendingOrderState {
+        +confirm(order) void
+        +cancel(order) void
+    }
+    class ConfirmedOrderState {
+        +confirm(order) void
+        +cancel(order) void
+    }
+    class CancelledOrderState {
+        +confirm(order) void
+        +cancel(order) void
+    }
+    class OrderStatus {
+        <<enumeration>>
+        PENDING
+        CONFIRMED
+        CANCELLED
+    }
+
+    Order --> OrderStatus : persiste estado
+    Order ..> OrderStateFactory : solicita estado
+    OrderStateFactory ..> OrderState : crea por estado
+    OrderState <|.. PendingOrderState
+    OrderState <|.. ConfirmedOrderState
+    OrderState <|.. CancelledOrderState
+    PendingOrderState ..> Order : valida y cambia
+    ConfirmedOrderState ..> Order : valida y cambia
+    CancelledOrderState ..> Order : rechaza transición
+```
+
+### Repository — abstracción de persistencia
+
+Los repositorios del dominio definen operaciones necesarias para la aplicación. Las implementaciones Doctrine se encargan del acceso a base de datos. Se muestra el repositorio de productos como ejemplo representativo.
+
+```mermaid
+classDiagram
+    class ProductRepository {
+        <<interface>>
+        +findById(id) Product?
+        +findByIds(ids) Product[]
+        +save(product) void
+    }
+    class DoctrineProductRepository {
+        -entityManager: EntityManagerInterface
+        +findById(id) Product?
+        +findByIds(ids) Product[]
+        +save(product) void
+    }
+    class EntityManagerInterface {
+        <<Doctrine>>
+    }
+    class Product
+    class RegisterProductHandler
+    class PlaceOrderHandler
+
+    ProductRepository <|.. DoctrineProductRepository
+    DoctrineProductRepository --> EntityManagerInterface : usa
+    DoctrineProductRepository ..> Product : persiste y consulta
+    RegisterProductHandler --> ProductRepository : depende de interfaz
+    PlaceOrderHandler --> ProductRepository : depende de interfaz
 ```
 
 ## API
